@@ -1,16 +1,16 @@
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 from agents.base_agent import BaseAgent
 from context.loader import load_context
 from guardrails.failure_tracker import EscalationTriggered
-from guardrails.scope_enforcer import enforce_write_scope, ScopeViolation
+from guardrails.scope_enforcer import ScopeViolation
 from orchestrator.task_queue import TaskQueueManager
 from schemas.audit import ActionType, Outcome
 from schemas.task import Task, TaskStatus
 from tools.anthropic_client import call_model
+from tools.file_writer import parse_and_validate_model_json, write_files_with_scope
 from tools.shell import run_command
 
 _PROJECT_DIR = Path(__file__).parent.parent / "poc" / "project"
@@ -64,29 +64,24 @@ class CodeAgent(BaseAgent):
 
             raw = call_model(system_prompt=_SYSTEM_PROMPT, user_message=user_message)
 
-            try:
-                parsed = json.loads(raw)
-            except json.JSONDecodeError as exc:
-                failure = f"Attempt {attempt}: JSON parse error — {exc}"
+            ok, failure, parsed = parse_and_validate_model_json(raw, attempt)
+            if not ok:
                 task.failure_log.append(failure)
                 if attempt >= task.max_attempts:
                     task.status = TaskStatus.ESCALATED
                     self.queue_manager.update_task(task)
                     raise EscalationTriggered(task_id, attempt)
+                user_message = self._build_prompt(task, context, error_feedback=failure)
                 continue
 
             try:
-                self._write_files(parsed["files"], task_id)
+                write_files_with_scope(
+                    self.agent_id, parsed["files"], task_id,
+                    "poc/project", _PROJECT_DIR, self.audit,
+                )
             except ScopeViolation as exc:
                 failure = f"Attempt {attempt}: scope violation — {exc}"
                 task.failure_log.append(failure)
-                self.audit(
-                    ActionType.FILE_WRITE,
-                    "SCOPE_VIOLATION",
-                    Outcome.FAILURE,
-                    task_id=task_id,
-                    detail=str(exc),
-                )
                 if attempt >= task.max_attempts:
                     task.status = TaskStatus.ESCALATED
                     self.queue_manager.update_task(task)
@@ -140,30 +135,6 @@ class CodeAgent(BaseAgent):
         task.status = TaskStatus.ESCALATED
         self.queue_manager.update_task(task)
         raise EscalationTriggered(task_id, task.max_attempts)
-
-    def _write_files(self, files: list[dict[str, str]], task_id: str) -> None:
-        for file_spec in files:
-            full_path = f"poc/project/{file_spec['path']}"
-            try:
-                enforce_write_scope(self.agent_id, full_path, "poc/project")
-            except ScopeViolation as exc:
-                self.audit(
-                    ActionType.FILE_WRITE,
-                    file_spec["path"],
-                    Outcome.FAILURE,
-                    task_id=task_id,
-                    detail=str(exc),
-                )
-                raise
-            target = _PROJECT_DIR / file_spec["path"]
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(file_spec["content"], encoding="utf-8")
-            self.audit(
-                ActionType.FILE_WRITE,
-                file_spec["path"],
-                Outcome.SUCCESS,
-                task_id=task_id,
-            )
 
     def _build_prompt(
         self,
