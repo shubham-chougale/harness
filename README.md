@@ -1,37 +1,42 @@
-# AI Agent Harness
+# 🤖 AI Agent Harness
 
-A governance-first autonomous coding pipeline powered by Claude AI. Execute multi-step software engineering tasks with agent orchestration, role-based access control, and comprehensive audit trails.
+> **Governance-first autonomous coding pipeline** powered by Claude AI. Execute multi-step software engineering tasks with agent orchestration, role-based access control, and comprehensive audit trails.
 
-## Features
+---
 
-- **Agent Orchestration** — Coordinate multiple AI agents with task queueing and state management
-- **Governance & RBAC** — Define permitted actions per agent with role-based access control
-- **Structured Logging** — Rich observability with structured logs and audit trails
-- **Type Safety** — Full Python 3.12 type hints with mypy strict mode
-- **Code Quality** — Enforced formatting and linting with ruff
-- **Extensible Tools** — Build custom tools and guardrails for agent actions
+## ✨ Features at a Glance
 
-## Quick Start
+| Feature | Description |
+|---------|-------------|
+| 🎯 **Agent Orchestration** | Coordinate multiple AI agents with task queueing and state management |
+| 🔐 **Governance & RBAC** | Define permitted actions per agent with role-based access control |
+| 📊 **Structured Logging** | Rich observability with structured logs and immutable audit trails |
+| 🛡️ **Type Safety** | Full Python 3.12 type hints with mypy strict mode enforcement |
+| ✅ **Code Quality** | Automated formatting and linting with ruff |
+| 🔧 **Extensible Tools** | Build custom tools and guardrails for agent actions |
+
+---
+
+## 🚀 Quick Start
 
 ### Prerequisites
 
-- Python 3.12+
-- [uv](https://github.com/astral-sh/uv) (fast Python package installer)
-- Anthropic API key
+- **Python** 3.12+
+- **uv** ([fast Python package installer](https://github.com/astral-sh/uv))
+- **Claude Code** (harness uses Claude Code CLI for model access — no API key needed!)
 
 ### Installation
 
 ```bash
 # Clone the repository
-git clone https://github.com/ShubhamChougale01/harness.git
-cd harness
+git clone https://github.com/ShubhamChougale01/agent-harness.git
+cd agent-harness
 
 # Install dependencies
 uv sync
 
-# Create environment file
+# Copy environment config (optional — defaults work in Claude Code)
 cp .env.example .env
-# Add your ANTHROPIC_API_KEY to .env
 ```
 
 ### Running the Harness
@@ -54,10 +59,10 @@ make typecheck
 make audit
 ```
 
-## Project Structure
+## 📁 Project Structure
 
 ```
-harness/
+agent-harness/
 ├── agents/           # Agent implementations and definitions
 ├── orchestrator/     # Task orchestration and scheduling
 ├── governance/       # RBAC policies and access control
@@ -71,7 +76,28 @@ harness/
 └── docs/             # Documentation
 ```
 
-## Architecture
+---
+
+## 🔌 Claude Code Integration
+
+This harness is **built for Claude Code** and uses its CLI directly via `tools/anthropic_client.py`:
+
+```python
+def call_model(system_prompt, user_message, model="claude-sonnet-4-6"):
+    """Routes through Claude Code's authenticated session.
+    No ANTHROPIC_API_KEY needed when running in Claude Code."""
+    subprocess.run(["claude", "-p", "--system-prompt-file", ...])
+```
+
+**Benefits:**
+- ✅ No API key management needed
+- ✅ Uses Claude Code's authentication automatically
+- ✅ Access to latest Claude models
+- ✅ Integrated with your development environment
+
+---
+
+## 🏗️ Architecture
 
 ### Agent Flow
 
@@ -108,11 +134,20 @@ Define agent permissions in `governance/rbac_config.json`:
 
 ### Environment Variables
 
+The harness uses Claude Code's CLI for authentication — no API key needed! Optional configuration:
+
 ```env
-ANTHROPIC_API_KEY=sk-ant-...
-LOG_LEVEL=info
-AUDIT_LOG_PATH=state/audit_log.json
+# Claude Code handles authentication automatically
+# (ANTHROPIC_API_KEY is optional if not running in Claude Code)
+
+# Project configuration
+HARNESS_PROJECT_DIR=poc/project/
+HARNESS_LOG_LEVEL=INFO
+HARNESS_MAX_ATTEMPTS=3
+HARNESS_MODEL=claude-sonnet-4-6
 ```
+
+**How it works:** The project calls the `claude` CLI directly via subprocess, which uses Claude Code's own authenticated session. When running inside Claude Code, no credentials are needed.
 
 ## Development
 
@@ -258,5 +293,3 @@ For issues or questions:
 - Read AGENTS.md for agent-specific questions
 
 ---
-
-Built with ❤️ using Claude AI and Python 3.12
