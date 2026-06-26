@@ -1,0 +1,95 @@
+{
+  "version": "1.0.0",
+  "agents": {
+    "planner-agent-v1": {
+      "display_name": "Planner Agent",
+      "permitted_actions": [
+        "FILE_READ_SPEC",
+        "FILE_READ_AGENTS_MD",
+        "FILE_READ_TASK_QUEUE",
+        "FILE_WRITE_TASK_QUEUE_APPEND"
+      ],
+      "forbidden_actions": [
+        "FILE_WRITE_SOURCE",
+        "FILE_WRITE_TESTS",
+        "SHELL_EXEC",
+        "FILE_READ_AUDIT_LOG",
+        "FILE_WRITE_SESSION"
+      ],
+      "project_directory_access": false,
+      "shell_whitelist": []
+    },
+    "code-agent-v1": {
+      "display_name": "Code Agent",
+      "permitted_actions": [
+        "FILE_READ_TASK_QUEUE",
+        "FILE_READ_AGENTS_MD",
+        "FILE_READ_SOURCE",
+        "FILE_WRITE_SOURCE",
+        "FILE_WRITE_TASK_QUEUE_STATUS",
+        "SHELL_EXEC_LINT",
+        "SHELL_EXEC_TYPECHECK"
+      ],
+      "forbidden_actions": [
+        "FILE_WRITE_TESTS",
+        "FILE_DELETE",
+        "SHELL_EXEC_PYTEST",
+        "FILE_WRITE_SESSION",
+        "FILE_WRITE_AUDIT_LOG"
+      ],
+      "project_directory_access": true,
+      "shell_whitelist": ["ruff check", "mypy"]
+    },
+    "test-agent-v1": {
+      "display_name": "Test Agent",
+      "permitted_actions": [
+        "FILE_READ_SOURCE",
+        "FILE_READ_TASK_QUEUE",
+        "FILE_READ_AGENTS_MD",
+        "FILE_WRITE_TESTS",
+        "FILE_WRITE_TASK_QUEUE_STATUS",
+        "SHELL_EXEC_PYTEST"
+      ],
+      "forbidden_actions": [
+        "FILE_WRITE_SOURCE",
+        "FILE_DELETE",
+        "FILE_WRITE_SESSION",
+        "FILE_WRITE_AUDIT_LOG",
+        "SHELL_EXEC_LINT",
+        "SHELL_EXEC_TYPECHECK"
+      ],
+      "project_directory_access": true,
+      "shell_whitelist": ["pytest"]
+    },
+    "reviewer-agent-v1": {
+      "display_name": "Reviewer Agent",
+      "permitted_actions": [
+        "FILE_READ_SOURCE",
+        "FILE_READ_TESTS",
+        "FILE_READ_SPEC",
+        "FILE_READ_AGENTS_MD",
+        "FILE_READ_TASK_QUEUE",
+        "FILE_READ_AUDIT_LOG",
+        "FILE_WRITE_TASK_QUEUE_REVIEW_NOTES"
+      ],
+      "forbidden_actions": [
+        "FILE_WRITE_SOURCE",
+        "FILE_WRITE_TESTS",
+        "FILE_DELETE",
+        "SHELL_EXEC",
+        "FILE_WRITE_SESSION",
+        "FILE_WRITE_AUDIT_LOG",
+        "FILE_WRITE_TASK_QUEUE_STATUS"
+      ],
+      "project_directory_access": true,
+      "shell_whitelist": []
+    },
+    "human-gate": {
+      "display_name": "Human Gate",
+      "permitted_actions": ["ALL"],
+      "forbidden_actions": [],
+      "project_directory_access": true,
+      "shell_whitelist": ["ALL"]
+    }
+  }
+}

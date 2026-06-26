@@ -1,0 +1,41 @@
+from __future__ import annotations
+
+import argparse
+import sys
+
+import structlog
+
+from orchestrator.pipeline import Pipeline
+from orchestrator.session_manager import SessionManager
+from orchestrator.task_queue import TaskQueueManager
+
+log = structlog.get_logger()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="AI Agent Harness — Autonomous coding pipeline")
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="Resume from the last saved session state",
+    )
+    args = parser.parse_args()
+
+    session_manager = SessionManager()
+    queue_manager = TaskQueueManager()
+
+    pipeline = Pipeline(session_manager, queue_manager)
+
+    try:
+        pipeline.run(resume=args.resume)
+    except KeyboardInterrupt:
+        log.info("pipeline.interrupted")
+        session_manager.mark_stopped(session_manager.load()) if session_manager.exists() else None
+        sys.exit(0)
+    except Exception as exc:
+        log.error("pipeline.fatal", error=str(exc))
+        raise
+
+
+if __name__ == "__main__":
+    main()
