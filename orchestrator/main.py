@@ -48,6 +48,10 @@ def main() -> None:
         sys.exit(0)
     except Exception as exc:
         log.error("pipeline.fatal", error=str(exc))
+        if session_manager.exists():
+            session_manager.mark_failed(
+                session_manager.load(), f"{type(exc).__name__}: {exc}"
+            )
         raise
 
 

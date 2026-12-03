@@ -12,9 +12,13 @@ typecheck:
 
 test:
 	uv run pytest tests/ -v
+	uv run pytest .github/scripts/test_pre_tool_use.py -v
+
+test-hooks:
+	uv run pytest .github/scripts/test_pre_tool_use.py -v
 
 audit:
-	uv run python -c "from governance.audit import print_log; print_log()"
+	uv run python -m governance.audit
 
 clean-state:
 	del /f state\task_queue.json state\session.json 2>nul || true

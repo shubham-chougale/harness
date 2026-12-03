@@ -1,18 +1,26 @@
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
+from typing import NoReturn
 
 from agents.base_agent import BaseAgent
+from agents.errors import ErrorCategory, HarnessError
+from agents.retry import call_with_retry
+from agents.snapshot import build_snapshot
 from context.loader import load_context
+from guardrails.action_validator import ValidationError
 from guardrails.scope_enforcer import ScopeViolation
 from orchestrator.task_queue import TaskQueueManager
 from schemas.audit import ActionType, Outcome
+from schemas.outputs import TesterOutput
 from schemas.task import Task, TaskStatus
 from tools.anthropic_client import call_model
-from tools.file_writer import parse_and_validate_model_json, write_files_with_scope
+from tools.file_writer import write_files_with_scope
 from tools.shell import run_command
 
 _PROJECT_DIR = Path(__file__).parent.parent / "poc" / "project"
+_MAX_TEST_OUTPUT = 4000
 
 _SYSTEM_PROMPT = """
 You are the Test Agent (test-agent-v1) in a governed AI agent harness.
@@ -38,88 +46,114 @@ Rules:
 - Never write tests that always pass regardless of logic
 - Never modify source code
 - All paths relative to poc/project/
+
+Examples of ambiguous cases:
+1. Source has a function that raises on bad input -> assert with pytest.raises and
+   check the message; do not just call it.
+2. Source is a pure constant/config module -> one test asserting the actual values is
+   enough; do not invent behaviour.
+3. Source is only partially implemented for this task -> test only what the task's
+   acceptance criteria require; never assert on stubs you cannot see.
 """.strip()
 
 
 class TestAgent(BaseAgent):
+    __test__ = False  # not a pytest test class
+
+    allowed_statuses = frozenset({TaskStatus.CODE_COMPLETE})
+
     def __init__(self, session_id: str, queue_manager: TaskQueueManager) -> None:
         super().__init__("test-agent-v1", session_id)
         self.queue_manager = queue_manager
 
+    def _generate(self, message: str) -> str:
+        self.begin_llm_call()
+        raw = call_model(
+            system_prompt=_SYSTEM_PROMPT,
+            user_message=message,
+            json_schema=TesterOutput.model_json_schema(),
+        )
+        self.audit_llm_call(_SYSTEM_PROMPT, message, raw, task_id=self._task_id)
+        return raw
+
     def run(self, task_id: str) -> None:
-        self.check_permission("FILE_WRITE_TESTS")
-        queue = self.queue_manager.load()
-        task = next((t for t in queue.tasks if t.task_id == task_id), None)
-        if task is None:
-            raise ValueError(f"Task not found: {task_id}")
+        self.check_permission("FILE_WRITE_TESTS", task_id=task_id)
+        task = self.load_task(self.queue_manager, task_id)
+        output = self._generate_tests(task, task_id)
+        self._write_tests(task, task_id, output)
+        stdout = self._run_pytest(task, task_id)
 
-        context = load_context()
-        source_snapshot = self._read_source_files()
-        user_message = self._build_prompt(task, context, source_snapshot)
-
-        raw = call_model(system_prompt=_SYSTEM_PROMPT, user_message=user_message)
-        ok, failure, parsed = parse_and_validate_model_json(raw)
-        if not ok:
-            self.audit(
-                ActionType.FILE_WRITE,
-                "test",
-                Outcome.FAILURE,
-                task_id=task_id,
-                detail=failure,
-            )
-            raise RuntimeError(failure)
-
-        try:
-            write_files_with_scope(
-                self.agent_id, parsed["files"], task_id,
-                "poc/project/tests", _PROJECT_DIR, self.audit,
-            )
-        except ScopeViolation as exc:
-            failure = f"Test agent scope violation: {exc}"
-            raise RuntimeError(failure) from exc
-
-        returncode, stdout, stderr = run_command(
-            self.agent_id,
-            self.session_id,
-            f"pytest {_PROJECT_DIR / 'tests'} -v --tb=short",
-            cwd=str(_PROJECT_DIR),
-            task_id=task_id,
+        task.status = TaskStatus.TESTS_PASSED
+        task.test_attempts = 0
+        # Hand test output to the Reviewer (gap 4.6) and the human gate (gap 5.7).
+        task.test_output = stdout[-_MAX_TEST_OUTPUT:]
+        self.queue_manager.update_task(task)
+        self.audit(
+            ActionType.SHELL_EXEC, "pytest", Outcome.SUCCESS,
+            task_id=task_id, detail="All tests passed",
         )
 
-        if returncode == 0:
-            task.status = TaskStatus.TESTS_PASSED
-            self.queue_manager.update_task(task)
-            self.audit(
-                ActionType.SHELL_EXEC,
-                "pytest",
-                Outcome.SUCCESS,
-                task_id=task_id,
-                detail="All tests passed",
+    def _generate_tests(self, task: Task, task_id: str) -> TesterOutput:
+        context = load_context()
+        source, stats = build_snapshot(
+            _PROJECT_DIR, include_tests=False, empty_text="(no source files yet)"
+        )
+        self.audit(
+            ActionType.FILE_READ, "poc/project/", Outcome.SUCCESS,
+            task_id=task_id, detail=f"source snapshot: {stats.summary()}",
+        )
+        try:
+            return call_with_retry(
+                self._generate, self._build_prompt(task, context, source), TesterOutput
             )
-        else:
-            failure = f"pytest failed (exit {returncode}):\n{stderr}\n{stdout}"
-            task.failure_log.append(failure)
-            task.status = TaskStatus.PENDING
-            self.queue_manager.update_task(task)
-            self.audit(
-                ActionType.SHELL_EXEC,
-                "pytest",
-                Outcome.FAILURE,
-                task_id=task_id,
-                detail=failure,
-            )
-            # Signal pipeline to loop back to Code Agent
-            raise RuntimeError(f"Tests failed for task {task_id}: {failure}")
+        except HarnessError as exc:
+            self.audit(ActionType.FILE_WRITE, "test", Outcome.FAILURE,
+                       task_id=task_id, detail=exc.detail)
+            raise
 
-    def _read_source_files(self) -> str:
-        if not _PROJECT_DIR.exists():
-            return "(no source files yet)"
-        parts = []
-        for p in sorted(_PROJECT_DIR.rglob("*.py")):
-            if "tests" not in p.parts:
-                rel = p.relative_to(_PROJECT_DIR)
-                parts.append(f"=== {rel} ===\n{p.read_text(encoding='utf-8')}")
-        return "\n\n".join(parts) if parts else "(no source files yet)"
+    def _write_tests(self, task: Task, task_id: str, output: TesterOutput) -> None:
+        try:
+            write_files_with_scope(
+                self.agent_id, [f.model_dump() for f in output.files], task_id,
+                str(_PROJECT_DIR / "tests"), _PROJECT_DIR, self.audit,
+                rbac_action="FILE_WRITE_TESTS", session_id=self.session_id,
+            )
+        except (ScopeViolation, ValidationError, ValueError) as exc:
+            self._fail(task, f"Test agent scope/spec violation: {exc}")
+
+    def _run_pytest(self, task: Task, task_id: str) -> str:
+        try:
+            returncode, stdout, stderr = run_command(
+                self.agent_id, self.session_id,
+                # Relative args + cwd: the project dir may contain spaces.
+                "pytest tests -v --tb=short",
+                cwd=str(_PROJECT_DIR), task_id=task_id,
+            )
+        except subprocess.TimeoutExpired as exc:
+            self._fail(task, f"pytest timed out: {exc}")
+        if returncode != 0:
+            self._fail(task, f"pytest failed (exit {returncode}):\n{stderr}\n{stdout}")
+        return stdout
+
+    def _fail(self, task: Task, failure: str) -> NoReturn:
+        """Record a test failure against the persisted budget and raise (gap 1.1)."""
+        task.test_attempts += 1
+        task.failure_log.append(failure)
+        exhausted = task.test_attempts >= task.max_attempts
+        task.status = TaskStatus.ESCALATED if exhausted else TaskStatus.PENDING
+        self.queue_manager.update_task(task)
+        self.audit(
+            ActionType.SHELL_EXEC, "pytest", Outcome.FAILURE,
+            task_id=task.task_id, detail=failure,
+        )
+        if exhausted:
+            self.escalate(task.task_id, f"Test attempts exhausted: {failure}")
+        raise HarnessError(
+            ErrorCategory.TEST_FAILURE,
+            not exhausted,
+            f"Tests failed for task {task.task_id} "
+            f"(round {task.test_attempts}/{task.max_attempts}): {failure}",
+        )
 
     def _build_prompt(self, task: Task, context: dict[str, str], source: str) -> str:
         return "\n\n".join([

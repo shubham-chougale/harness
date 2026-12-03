@@ -75,32 +75,30 @@ The pipeline iterates milestones in the order returned by `queue_manager.all_mil
 1. Loads `session.json` — gets `resume_from_task` pointer
 2. Loads `task_queue.json` — gets all task states
 3. For each milestone: if `session.milestones[milestone].status == COMPLETE`, skip
-4. Within a milestone: only processes tasks with status `PENDING` or `IN_PROGRESS`
-5. Tasks with status `DONE` are skipped automatically by `next_pending_task()`
+4. Within a milestone: `next_actionable_task()` resumes any non-terminal task at the step given by `resume_step()` (code, test, review, human_gate)
+5. Tasks with status `DONE` or `APPROVED` count as complete for dependencies and milestones
 
-**What gets re-run on resume:** Any task that was `IN_PROGRESS` when the pipeline stopped (its state was not advanced to `DONE`).
+**What gets re-run on resume:** any in-flight task, re-entering at the step matching its status (e.g. code-complete -> test, tests-passed -> review, review-passed -> human gate).
 
 ---
 
-## Active Bugs
+## Bug Status
 
-### Bug 1 — Scope Enforcer Not Wired (crash risk)
-`agents/code_agent.py._write_files()` calls `target.write_text()` without calling `enforce_write_scope()`. A hallucinated path escaping `poc/project/` writes with no error.
-**Fix:** `docs/superpowers/plans/plan-001-scope-enforcer-wiring.md`
+The original bugs below were addressed in the 2026-12 hardening change set (verify against code; code is ground truth).
 
-### Bug 2 — Test Failure Not Fed Back (silent retry loop)
-`orchestrator/pipeline.py:106` catches `RuntimeError` from TestAgent with `continue`. The task loops back to CodeAgent with no error context. CodeAgent re-generates the same failing code.
-```python
-# current — line 106
-except RuntimeError:
-    log.warning("pipeline.test_failed", task_id=task.task_id)
-    continue  # ← no error detail captured or passed back
-```
-**Fix:** `docs/superpowers/plans/plan-002-test-feedback-loop.md`
+| Item | Status |
+|------|--------|
+| Bug 1 - scope enforcer not wired; prefix check let `project2` pass as `project` | Fixed in this change set: path-aware scope enforcement, wired into file writes |
+| Bug 2 - test failure not fed back to CodeAgent | Fixed in this change set (see `plan-002`) |
+| Bug 3 - unbounded Test/Review failure loops | Fixed in this change set: attempt counting and escalation, persisted across human rounds |
+| Shell whitelist used `startswith` with `shell=True` | Fixed in this change set |
+| `--resume` skipped in-flight tasks | Fixed in this change set |
+| `human_notes` never injected into CodeAgent prompt | Fixed in this change set |
+| Malformed Planner/Reviewer JSON crashed the run (`pipeline.fatal`) | Fixed in this change set: parse, validate, retry |
+| State writes non-atomic | Fixed in this change set: temp file + rename, with lock |
+| Audit log mutable | Fixed in this change set: hash-chained events (`governance.audit.verify_chain`) |
 
-### Bug 3 — TestAgent Attempt Counter Not Incremented (infinite loop)
-`agents/test_agent.py` does not call `task.attempts += 1` or `failure_tracker` on test failure. `EscalationTriggered` is imported but never raised from the test path. Test loops are unbounded.
-**Fix:** Same plan as Bug 2.
+Still open (see `../demo/doc-harness/harness-gap-analysis.md`): milestone REJECT handling, `SessionStatus.FAILED`, human approval of a failed review, structured error types, and other P1/P2 items not listed above.
 
 ---
 

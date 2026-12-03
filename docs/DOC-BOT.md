@@ -29,7 +29,7 @@ uv run ruff check .
 python .github/scripts/validate_rbac.py
 ```
 
-**Requires:** `ANTHROPIC_API_KEY` set in environment or `.env` file.
+**Requires:** the `claude` CLI installed and authenticated (no `ANTHROPIC_API_KEY` is needed by the harness).
 
 ---
 
@@ -50,10 +50,10 @@ python .github/scripts/validate_rbac.py
 | # | Component | Status | Notes |
 |---|-----------|--------|-------|
 | 1 | RBAC | ✅ | `governance/rbac_config.json` + `governance/rbac.py` |
-| 2 | Audit Log | ⚠️ | Logs correctly; not yet immutable (no hash-chain) |
-| 3 | Scope Enforcer | ⚠️ | Implemented but not wired into CodeAgent writes |
+| 2 | Audit Log | ✅ | Hash-chained, locked, atomic; tamper-evident only (see limits) |
+| 3 | Scope Enforcer | ✅ | Wired into `tools/file_writer.py` |
 | 4 | Failure Tracker | ✅ | Escalates at 3 attempts |
-| 5 | Feedback Loops | ⚠️ | Lint/type errors fed back; pytest output not yet |
+| 5 | Feedback Loops | ✅ | Lint, type and pytest failures fed back |
 | 6 | State Management | ✅ | session.json + task_queue.json + --resume |
 | 7 | Human Gate | ✅ | No CI mode yet (blocks on input()) |
 
@@ -99,12 +99,11 @@ Every agent must:
 
 | Symptom | Cause | Fix |
 |---------|-------|-----|
-| `AuthenticationError` on first run | `ANTHROPIC_API_KEY` not set | Add to `.env` or export in shell |
-| Pipeline loops forever without progress | Test failure not fed back to CodeAgent (Bug 2) | Fix `pipeline.py:106` — see `docs/superpowers/plans/plan-002-test-feedback-loop.md` |
-| Code written outside `poc/project/` | Scope enforcer not wired (Bug 1) | Fix `code_agent._write_files()` — see `plan-001` |
-| `--resume` crashes with JSONDecodeError | Corrupted `state/session.json` | Delete state files and restart without `--resume` |
-| Pipeline hangs waiting for input | Human Gate `input()` in non-TTY environment | Set `HARNESS_AUTO_APPROVE=true` (not yet implemented) |
-| 74 deprecation warnings in pytest | `datetime.utcnow()` throughout `schemas/` | Change to `datetime.now(UTC)` |
+| LLM call fails on first run | `claude` CLI missing or not logged in | Install and authenticate the `claude` CLI |
+| Pipeline loops forever without progress | Test failure not fed back to CodeAgent (Bug 2, fixed in 2026-12 change set; if seen, regression) | Check `pipeline.py` — see `docs/superpowers/plans/plan-002-test-feedback-loop.md` |
+| Code written outside `poc/project/` | Scope enforcer bypassed (regression; it is wired in `tools/file_writer.py`) | Check `tools/file_writer.py::_checked_target` — see `plan-001` |
+| `--resume` crashes with JSONDecodeError | Corrupted `state/session.json` | Do not delete files; reset state via the documented command (`make clean-state`) or ask the operator, then restart without `--resume` |
+| Pipeline hangs waiting for input | Human Gate `input()` in non-TTY environment | Run in an interactive terminal; `HARNESS_AUTO_APPROVE` is not implemented |
 
 ---
 
@@ -114,7 +113,7 @@ Every agent must:
 |------|---------|
 | `poc/spec.md` | The project being built |
 | `governance/rbac_config.json` | Agent permission declarations |
-| `AGENTS.md` | Context file injected into every agent session |
+| `AGENTS.md` | Context file loaded into agent prompts; imported by `CLAUDE.md` for Claude Code |
 | `state/session.json` | Runtime session state (created on first run) |
 | `state/task_queue.json` | All tasks and their states |
 | `state/audit_log.json` | Full audit trail |

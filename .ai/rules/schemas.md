@@ -35,7 +35,7 @@ Valid transitions: see `orchestrator.md` task lifecycle diagram.
 | `description` | `str` | required | Full task description for CodeAgent prompt |
 | `acceptance_criteria` | `list[str]` | required | Criteria list injected into CodeAgent and ReviewerAgent prompts |
 | `milestone` | `str` | required | Parent milestone name |
-| `dependencies` | `list[str]` | `[]` | task_ids this task depends on (not yet enforced) |
+| `dependencies` | `list[str]` | `[]` | task_ids this task depends on (enforced: `orchestrator/task_queue.py` only runs a task once its dependencies are done; `schemas/outputs.py` rejects unknown ids, self-dependencies and cycles in planner output) |
 | `status` | `TaskStatus` | `PENDING` | Current lifecycle state |
 | `attempts` | `int` | `0` | Number of CodeAgent attempts |
 | `max_attempts` | `int` | `3` | Escalation threshold |
@@ -45,7 +45,7 @@ Valid transitions: see `orchestrator.md` task lifecycle diagram.
 | `created_at` | `str` | now(UTC) | ISO timestamp |
 | `updated_at` | `str` | now(UTC) | Updated on every state change |
 
-**Known issue:** `created_at` and `updated_at` use `datetime.utcnow()` — must be changed to `datetime.now(UTC)`.
+Timestamps default to timezone-aware `datetime.now(UTC)`. `test_output: str | None` holds the Test Agent's pytest output tail (legacy `review_notes["test_output"]` is migrated on load).
 
 ---
 

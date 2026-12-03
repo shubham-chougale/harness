@@ -31,16 +31,18 @@ All agents extend `agents/base_agent.py`, which provides `check_permission()`, `
 | # | Component | Status | Files |
 |---|-----------|--------|-------|
 | 1 | Scoped Agent Identities / RBAC | ✅ Complete | `governance/rbac.py`, `governance/rbac_config.json` |
-| 2 | Immutable Audit Log | ⚠️ Partial | `governance/audit.py` — not hash-chained |
-| 3 | Scope Enforcer | ⚠️ Partial | `guardrails/scope_enforcer.py` — not wired into CodeAgent |
+| 2 | Immutable Audit Log | ✅ Hash-chained (tamper-evident, see limits) | `governance/audit.py` — locked, atomic, `verify_chain()` |
+| 3 | Scope Enforcer | ✅ Wired | `guardrails/scope_enforcer.py` — called from `tools/file_writer.py` |
 | 4 | Failure Tracker | ✅ Complete | `guardrails/failure_tracker.py` |
-| 5 | Feedback Loops | ⚠️ Partial | pytest output not passed back to CodeAgent |
+| 5 | Feedback Loops | ✅ Complete | lint, type and pytest failures fed back to CodeAgent |
 | 6 | State Management | ✅ Complete | `orchestrator/session_manager.py` |
 | 7 | Human Gate | ✅ Complete | `agents/human_gate.py` — no CI mode |
 
 ---
 
-## 3 Active Bugs (Crash Risk — Fix These First)
+## Former Active Bugs (fixed in the 2026-12 hardening change set)
+
+All three bugs below, plus the shell whitelist, resume of in-flight tasks, `human_notes` injection, malformed JSON handling, atomic state writes and hash-chained audit, are fixed. Kept for history.
 
 ### Bug 1: Scope Enforcer Dead Code
 `agents/code_agent.py._write_files()` calls `target.write_text()` without calling `enforce_write_scope()`. A hallucinated path like `../../.env` would be written with no error.
@@ -98,9 +100,9 @@ harness/
 
 - **Python 3.12** with strict type hints everywhere
 - **Pydantic v2** for all data models (schemas/ only)
-- **structlog** for all logging (no print())
+- **structlog** for all logging (no print(); the Rich console is used for Human Gate / pipeline terminal UI, and `governance.audit.print_log` writes to stdout via `sys.stdout.write` for `make audit`)
 - **Rich** for Human Gate terminal UI
-- **anthropic SDK** for LLM calls (`tools/anthropic_client.py`)
+- **`claude` CLI** for LLM calls (`tools/anthropic_client.py` wraps the CLI; there is no Anthropic SDK dependency)
 - **ruff** for linting, **mypy** for type checking
 - **pytest** for tests
 - **uv** for dependency management
@@ -109,7 +111,7 @@ harness/
 
 ## Coding Conventions (Critical)
 
-- `datetime.now(UTC)` not `datetime.utcnow()` — 74 deprecation warnings exist in current code
+- `datetime.now(UTC)` not `datetime.utcnow()`
 - List-form subprocess, never `f"ruff check {path}"` — injection risk
 - Every agent action: `self.check_permission()` first, `self.audit()` after
 - `enforce_write_scope()` before any file write in any agent
@@ -135,4 +137,4 @@ uv run ruff check .
 uv run mypy .
 ```
 
-Set `ANTHROPIC_API_KEY` in your environment or `.env` file before running. The pipeline fails immediately without it.
+The harness needs the `claude` CLI installed and authenticated. It needs no `ANTHROPIC_API_KEY` and does not read one.

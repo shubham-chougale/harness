@@ -21,7 +21,7 @@ State files: state/task_queue.json, state/session.json
 - Imports ordered: stdlib → third-party → local
 - No unused imports, no unused variables
 - Functions under 50 lines. Single responsibility.
-- No print() statements — use structured logging only
+- No `print()` in production code. Logging uses structlog/stdlib logging. Terminal UI in `agents/human_gate.py` and `orchestrator/pipeline.py` uses the Rich console (`console.print`), and `governance.audit.print_log` / `main()` write to stdout with `sys.stdout.write` for the `make audit` CLI display.
 
 ## Anti-Patterns (never do these)
 - Do not skip tests to force a pass
@@ -34,6 +34,6 @@ State files: state/task_queue.json, state/session.json
 - Do not over-abstract — solve the task as described
 
 ## How To Signal Completion
-Write your status update to state/task_queue.json.
+Task status in state/task_queue.json is written by the harness code on your behalf (you return structured output; the code persists it).
 Only the orchestrator advances the pipeline.
 If you cannot complete after your attempt limit, write status "escalated".

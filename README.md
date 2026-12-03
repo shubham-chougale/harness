@@ -85,7 +85,7 @@ This harness is **built for Claude Code** and uses its CLI directly via `tools/a
 ```python
 def call_model(system_prompt, user_message, model="claude-sonnet-4-6"):
     """Routes through Claude Code's authenticated session.
-    No ANTHROPIC_API_KEY needed when running in Claude Code."""
+    The harness needs no ANTHROPIC_API_KEY."""
     subprocess.run(["claude", "-p", "--system-prompt-file", ...])
 ```
 
@@ -138,14 +138,26 @@ The harness uses Claude Code's CLI for authentication — no API key needed! Opt
 
 ```env
 # Claude Code handles authentication automatically
-# (ANTHROPIC_API_KEY is optional if not running in Claude Code)
+# (the harness does not read ANTHROPIC_API_KEY)
 
 # Project configuration
 HARNESS_PROJECT_DIR=poc/project/
 HARNESS_LOG_LEVEL=INFO
 HARNESS_MAX_ATTEMPTS=3
 HARNESS_MODEL=claude-sonnet-4-6
+HARNESS_OPERATOR=your-name
+# HARNESS_AGENT_ID is read only by the Claude Code PreToolUse hook; the Python code never sets or reads it
 ```
+
+| Variable | Purpose |
+|----------|---------|
+| `HARNESS_MODEL` | Model passed to the `claude` CLI |
+| `HARNESS_MAX_ATTEMPTS` | Attempts per task before escalation (default 3) |
+| `HARNESS_LOG_LEVEL` | structlog level (default INFO) |
+| `HARNESS_OPERATOR` | Operator identity recorded as `approved_by` at the human gate |
+| `HARNESS_AGENT_ID` | Read only by the Claude Code PreToolUse hook (`.claude/hooks/pre_tool_use.py`); the harness's Python never sets or reads it. Set it by hand only when launching a Claude Code session that should be confined to writing under `poc/project/`; leave unset for normal development |
+
+The `anthropic` SDK is not a dependency; all model calls go through the `claude` CLI. `pytest-cov` is a dev-only dependency, added for the CI coverage gate.
 
 **How it works:** The project calls the `claude` CLI directly via subprocess, which uses Claude Code's own authenticated session. When running inside Claude Code, no credentials are needed.
 
@@ -185,6 +197,18 @@ make lint
 uv run ruff check . --fix
 ```
 
+### Known limits of the audit log
+
+`state/audit_log.json` is hash-chained and written under a lock, but it is tamper-evident, not tamper-proof. `verify_chain()` detects edits, reordering and mid-log deletion. A sidecar head hash (`<log>.head`) detects tail truncation, and `verify_chain` also reports a problem when a chained log has no `.head` sidecar, so deleting the sidecar and truncating the log is caught. A full rewrite that recomputes every hash cannot be detected without external anchoring (WORM storage, signed checkpoints, a remote log).
+
+### `HARNESS_AGENT_ID`
+
+It is read only by the Claude Code PreToolUse hook (`.claude/hooks/pre_tool_use.py`). The harness's Python never sets or reads it. Set it by hand only for a Claude Code session that should be confined to `poc/project/`.
+
+### Local `mypy .` caveat
+
+`poc/project/` contains its own package tree, so a bare `mypy .` can fail locally with a duplicate-module error. Locally use `uv run mypy . --exclude 'poc/project' --exclude '\.claude/worktrees'` (or `--explicit-package-bases`), and type-check `poc/project` separately.
+
 ## Anti-Patterns
 
 The following practices are enforced and will cause task escalation:
@@ -198,7 +222,7 @@ The following practices are enforced and will cause task escalation:
 
 ## Understanding AGENTS.md
 
-Before running agents, read [AGENTS.md](./AGENTS.md) to understand:
+Before running agents, read [AGENTS.md](./AGENTS.md) to understand (Claude Code loads it via [CLAUDE.md](./CLAUDE.md); detailed rules live in `.ai/rules/` with path-scoped pointers in `.claude/rules/`; `AGENTS.md` itself does not inject them):
 
 - Agent identity and role assignment
 - Permitted actions and restrictions

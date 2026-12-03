@@ -48,7 +48,7 @@ class Task:
 
 ## Logging
 
-Use **structlog** for all logging. No `print()` statements anywhere in production code.
+Use **structlog** for all logging. No `print()` in production code. Logging uses structlog/stdlib logging. Terminal UI in `agents/human_gate.py` and `orchestrator/pipeline.py` uses the Rich console (`console.print`), and `governance.audit.print_log` / `main()` write to stdout with `sys.stdout.write` for the `make audit` CLI display.
 
 ```python
 # ✓ correct
@@ -79,7 +79,7 @@ from datetime import datetime
 timestamp = datetime.utcnow().isoformat()
 ```
 
-This is the source of 74 deprecation warnings in the current test suite. Every file in `schemas/` needs this fix.
+All schemas already follow this; keep it that way.
 
 ---
 
