@@ -152,3 +152,155 @@ class TestSessionManager:
         manager.set_resume_pointer(session, "task_005")
         loaded = manager.load()
         assert loaded.resume_from_task == "task_005"
+
+
+def _task(tid: str, status: TaskStatus = TaskStatus.PENDING, deps: list[str] | None = None) -> Task:
+    return Task(task_id=tid, milestone="m1", title=tid, description="d",
+                acceptance_criteria=["a"], status=status, dependencies=deps or [])
+
+
+class TestAtomicAndLock:
+    def test_atomic_write_failure_keeps_old_file(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import os
+
+        from orchestrator.state_io import atomic_write_text
+
+        target = tmp_path / "s.json"
+        target.write_text("old")
+
+        def boom(*_a: object, **_k: object) -> None:
+            raise OSError("replace failed")
+
+        monkeypatch.setattr(os, "replace", boom)
+        with pytest.raises(OSError):
+            atomic_write_text(target, "new")
+        assert target.read_text() == "old"
+        assert [p.name for p in tmp_path.iterdir()] == ["s.json"]
+
+    def test_lock_timeout(self, tmp_path: Path) -> None:
+        from orchestrator.state_io import StateLockTimeout, file_lock
+
+        target = tmp_path / "s.json"
+        with file_lock(target), pytest.raises(StateLockTimeout), file_lock(target, timeout=0.1):
+            pass
+
+    def test_stale_lock_is_broken(self, tmp_path: Path) -> None:
+        import os
+        import time
+
+        from orchestrator.state_io import file_lock
+
+        target = tmp_path / "s.json"
+        lock = tmp_path / "s.json.lock"
+        lock.write_text("999")
+        old = time.time() - 1000
+        os.utime(lock, (old, old))
+        with file_lock(target, timeout=1, stale_after=30):
+            pass
+        assert not lock.exists()
+
+    def test_save_is_lock_guarded(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import functools
+        import time
+
+        from orchestrator import state_io, task_queue
+
+        path = tmp_path / "task_queue.json"
+        manager = TaskQueueManager(queue_path=path)
+        # Short timeout so a held lock fails fast instead of waiting the default 10s.
+        monkeypatch.setattr(
+            task_queue, "file_lock", functools.partial(state_io.file_lock, timeout=0.2)
+        )
+        with state_io.file_lock(path):  # another writer holds the lock
+            start = time.monotonic()
+            with pytest.raises(state_io.StateLockTimeout):
+                manager.save(TaskQueue(session_id="s"))
+            assert 0.15 <= time.monotonic() - start < 5
+            assert not path.exists()  # blocked save wrote nothing
+        manager.save(TaskQueue(session_id="s"))  # lock released: save succeeds
+        assert path.exists()
+
+
+class TestResume:
+    def test_next_pending_ignores_in_flight(self, tmp_path: Path) -> None:
+        m = TaskQueueManager(queue_path=tmp_path / "q.json")
+        m.save(TaskQueue(session_id="s", tasks=[_task("t1", TaskStatus.CODE_COMPLETE)]))
+        assert m.next_pending_task() is None
+
+    def test_actionable_picks_in_flight_first(self, tmp_path: Path) -> None:
+        m = TaskQueueManager(queue_path=tmp_path / "q.json")
+        m.save(TaskQueue(session_id="s", tasks=[
+            _task("t1", TaskStatus.DONE), _task("t2"),
+            _task("t3", TaskStatus.TESTS_PASSED, ["t1"])]))
+        got = m.next_actionable_task()
+        assert got is not None and got.task_id == "t3"
+
+    def test_resume_from_honoured(self, tmp_path: Path) -> None:
+        m = TaskQueueManager(queue_path=tmp_path / "q.json")
+        m.save(TaskQueue(session_id="s", tasks=[
+            _task("t1", TaskStatus.CODE_COMPLETE), _task("t2", TaskStatus.REVIEW_PASSED)]))
+        got = m.next_actionable_task(resume_from="t2")
+        assert got is not None and got.task_id == "t2"
+
+    def test_terminal_not_resumed_and_steps(self, tmp_path: Path) -> None:
+        from orchestrator.task_queue import resume_step
+
+        m = TaskQueueManager(queue_path=tmp_path / "q.json")
+        m.save(TaskQueue(session_id="s", tasks=[_task("t1", TaskStatus.ESCALATED)]))
+        assert m.next_actionable_task() is None
+        assert resume_step(_task("x", TaskStatus.CODE_COMPLETE)) == "test"
+        assert resume_step(_task("x", TaskStatus.REVIEW_PASSED)) == "human_gate"
+        assert resume_step(_task("x", TaskStatus.FAILED)) is None
+
+
+class TestAttemptsAndSession:
+    def test_attempt_counters(self, tmp_path: Path) -> None:
+        m = TaskQueueManager(queue_path=tmp_path / "q.json")
+        t = _task("t1")
+        m.save(TaskQueue(session_id="s", tasks=[t]))
+        assert m.increment_attempts(t, "test") == 1
+        assert m.increment_attempts(t, "review") == 1
+        assert m.load().tasks[0].test_attempts == 1
+        m.reset_attempts(t)
+        assert m.load().tasks[0].review_attempts == 0
+        with pytest.raises(ValueError):
+            m.increment_attempts(t, "bogus")
+
+    def test_max_attempts_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("HARNESS_MAX_ATTEMPTS", "5")
+        assert _task("t").max_attempts == 5
+
+    def test_approved_by_operator_default(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("HARNESS_OPERATOR", "alice")
+        m = SessionManager(session_path=tmp_path / "s.json")
+        s = m.create_new("P", ["m1"])
+        m.set_milestone_status(s, "m1", MilestoneStatus.COMPLETE)
+        assert m.load().milestones["m1"].approved_by == "alice"
+        m.set_milestone_status(s, "m1", MilestoneStatus.COMPLETE, approved_by="bob")
+        assert m.load().milestones["m1"].approved_by == "bob"
+
+    def test_failed_and_escalated_distinct(self, tmp_path: Path) -> None:
+        m = SessionManager(session_path=tmp_path / "s.json")
+        s = m.create_new("P", ["m1"])
+        m.mark_failed(s, "ValueError: boom")
+        loaded = m.load()
+        assert loaded.status.value == "failed" and loaded.error_detail == "ValueError: boom"
+        m.mark_escalated(s, "task_001")
+        assert m.load().status.value == "escalated"
+
+
+class TestResumeStepTestOutput:
+    def test_test_output_field_and_legacy_migration(self) -> None:
+        t = Task.model_validate({
+            "task_id": "t", "milestone": "m", "title": "T", "description": "d",
+            "acceptance_criteria": [], "review_notes": {"test_output": "old", "passed": True},
+        })
+        assert t.test_output == "old"
+        assert t.review_notes == {"passed": True}
+        assert _task("x").test_output is None

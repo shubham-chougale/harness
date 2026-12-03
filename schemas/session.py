@@ -17,10 +17,14 @@ HOW IT IS USED:
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import StrEnum
 
 from pydantic import BaseModel, Field
+
+
+def _utcnow() -> datetime:
+    return datetime.now(UTC)
 
 
 class MilestoneStatus(StrEnum):
@@ -41,7 +45,8 @@ class SessionStatus(StrEnum):
     ACTIVE = "active"
     PAUSED = "paused"
     COMPLETED = "completed"
-    FAILED = "failed"
+    FAILED = "failed"  # fatal/unexpected error; see Session.error_detail
+    ESCALATED = "escalated"  # a task exhausted attempts; needs a human
 
 
 class Session(BaseModel):
@@ -50,8 +55,8 @@ class Session(BaseModel):
     Created fresh on `make run`, reloaded as-is on `make resume`.
     """
     session_id: str
-    created_at: datetime = Field(default_factory=datetime.utcnow)
-    updated_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=_utcnow)
+    updated_at: datetime = Field(default_factory=_utcnow)
     project_name: str
     spec_file: str = "poc/spec.md"
     project_directory: str = "poc/project/"
@@ -59,3 +64,4 @@ class Session(BaseModel):
     resume_from_task: str | None = None
     status: SessionStatus = SessionStatus.ACTIVE
     milestones: dict[str, MilestoneState] = Field(default_factory=dict)
+    error_detail: str | None = None
