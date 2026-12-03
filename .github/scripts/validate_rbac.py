@@ -1,4 +1,4 @@
-"""Validate rbac_config.json against the known agent registry.
+"""Validate governance/rbac_config.json against the known agent registry.
 
 Run: python .github/scripts/validate_rbac.py
 Exit code 0 = valid. Exit code 1 = validation errors found.
@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).parent.parent.parent
-RBAC_CONFIG = REPO_ROOT / "rbac_config.json"
+RBAC_CONFIG = REPO_ROOT / "governance" / "rbac_config.json"
 
 KNOWN_AGENTS = {
     "planner-agent-v1",
@@ -81,7 +81,12 @@ def main() -> int:
         print(f"ERROR: {RBAC_CONFIG} is not valid JSON: {exc}", file=sys.stderr)
         return 1
 
-    errors = validate(config)
+    agents = config.get("agents") if isinstance(config, dict) else None
+    if not isinstance(agents, dict):
+        print("ERROR: config must contain an 'agents' object", file=sys.stderr)
+        return 1
+
+    errors = validate(agents)
 
     if errors:
         print(f"RBAC validation FAILED — {len(errors)} error(s):")
@@ -89,7 +94,7 @@ def main() -> int:
             print(err)
         return 1
 
-    agent_count = len(config)
+    agent_count = len(agents)
     print(f"RBAC validation OK — {agent_count} agents registered, all entries valid.")
     return 0
 
