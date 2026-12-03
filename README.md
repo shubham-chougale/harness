@@ -29,8 +29,8 @@
 
 ```bash
 # Clone the repository
-git clone https://github.com/ShubhamChougale01/agent-harness.git
-cd agent-harness
+git clone https://github.com/shubham-chougale/harness.git
+cd harness
 
 # Install dependencies
 uv sync
@@ -62,7 +62,7 @@ make audit
 ## 📁 Project Structure
 
 ```
-agent-harness/
+harness/
 ├── agents/           # Agent implementations and definitions
 ├── orchestrator/     # Task orchestration and scheduling
 ├── governance/       # RBAC policies and access control
