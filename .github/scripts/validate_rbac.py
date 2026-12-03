@@ -63,7 +63,8 @@ def validate(config: dict[str, object]) -> list[str]:
             overlap = set(permitted) & set(forbidden)
             if overlap:
                 errors.append(
-                    f"  [{agent_id}] actions appear in both permitted and forbidden: {sorted(overlap)}"
+                    f"  [{agent_id}] actions appear in both permitted and forbidden: "
+                    f"{sorted(overlap)}"
                 )
 
     return errors

@@ -1,14 +1,17 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
+from typing import Any
 
 from guardrails.scope_enforcer import ScopeViolation, enforce_write_scope
 from schemas.audit import ActionType, Outcome
 
 
-def parse_and_validate_model_json(raw: str, attempt: int | None = None) -> tuple[bool, str, dict]:
+def parse_and_validate_model_json(
+    raw: str, attempt: int | None = None
+) -> tuple[bool, str, dict[str, Any]]:
     """Parse JSON from model output and validate 'files' schema.
 
     Args:
@@ -37,7 +40,7 @@ def write_files_with_scope(
     task_id: str,
     boundary: str,
     project_dir: Path,
-    audit_fn: Callable[[ActionType, str, Outcome, str], None],
+    audit_fn: Callable[..., None],
 ) -> None:
     """Write files to disk after validating scope and file specs.
 
@@ -62,7 +65,7 @@ def write_files_with_scope(
 
         try:
             enforce_write_scope(agent_id, full_path, boundary)
-        except ScopeViolation as exc:
+        except ScopeViolation:
             audit_fn(
                 ActionType.FILE_WRITE,
                 path,

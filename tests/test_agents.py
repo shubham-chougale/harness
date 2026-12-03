@@ -219,7 +219,9 @@ class TestReviewerAgent:
 
         queue = manager.load()
         assert queue.tasks[0].status == TaskStatus.REVIEW_PASSED
-        assert queue.tasks[0].review_notes["passed"] is True
+        notes = queue.tasks[0].review_notes
+        assert notes is not None
+        assert notes["passed"] is True
 
     def test_reviewer_sets_pending_on_critical_issue(self, tmp_path: Path) -> None:
         task = Task(
