@@ -39,6 +39,9 @@ state/session.*.json
 poc/project/
 poc/*/
 
+# Claude Code local settings and worktrees
+.claude/
+
 # Audit log (immutable — keep out of version control)
 state/audit_log.json
 

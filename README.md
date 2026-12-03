@@ -72,7 +72,7 @@ agent-harness/
 ├── context/          # Context and memory management
 ├── state/            # Task queue and session state
 ├── tests/            # Unit and integration tests
-├── poc/              # Proof of concept projects
+├── poc/              # Target workspace: spec.md input; agents write generated code to poc/project/
 └── docs/             # Documentation
 ```
 
