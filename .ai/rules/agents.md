@@ -24,10 +24,10 @@ Five agents are registered in this harness. Each has a fixed identity, scoped pe
 - `state/task_queue.json` — structured task list with `task_id`, `title`, `description`, `acceptance_criteria`, `milestone`, `dependencies`
 
 ### Retry Behavior
-**Known gap:** No JSON parse retry. If the model returns malformed JSON, the run crashes immediately. Fix tracked in `docs/superpowers/plans/plan-002-test-feedback-loop.md`.
+Malformed or schema-invalid output is re-prompted with `<error_feedback>` up to `HARNESS_MAX_ATTEMPTS` (`agents.retry.call_with_retry`).
 
 ### Escalation Path
-No direct escalation — a crash propagates to the orchestrator, which aborts the pipeline. Add JSON parse retry (up to `max_attempts`) before wiring escalation.
+When retries are exhausted a non-retryable `HarnessError` is raised; the pipeline marks the session `escalated` instead of crashing.
 
 ---
 
@@ -58,9 +58,9 @@ Loop of up to `task.max_attempts` (default: 3):
 4. If both pass → `TaskStatus.CODE_COMPLETE`, return
 5. On JSON parse error → append to `task.failure_log`, continue
 
-**Known gap:** `_write_files()` does not call `enforce_write_scope()`. Fix: `docs/superpowers/plans/plan-001-scope-enforcer-wiring.md`.
+Writes go through `tools.file_writer.write_files_with_scope()` (RBAC action + scope check + audit).
 
-**Known gap:** Shell commands use f-string interpolation (`f"ruff check {_PROJECT_DIR}"`). Must be converted to list-form subprocess.
+Shell commands run via `tools.shell.run_command` as an argv list with `shell=False`, using `cwd=` instead of path arguments.
 
 ### Escalation Path
 After `max_attempts` failures: set `task.status = ESCALATED`, raise `EscalationTriggered`. Pipeline calls `human_gate.escalation_review(task_id)`.
@@ -86,14 +86,12 @@ After `max_attempts` failures: set `task.status = ESCALATED`, raise `EscalationT
 - `poc/project/tests/test_<module>.py` — one test file per task
 
 ### Retry Behavior
-On pytest failure: raises `RuntimeError`. Pipeline catches it at `pipeline.py:106` and calls `continue`.
+On pytest failure: increments `task.test_attempts`, appends to `failure_log`, and raises a `HarnessError(TEST_FAILURE)`; retryable while budget remains. pytest runs as `pytest tests -v --tb=short` with `cwd=poc/project`, so paths with spaces work.
 
-**Known gap:** pytest failure output is NOT passed back to CodeAgent. The agent retries writing the same code without seeing the test failure. Fix: `docs/superpowers/plans/plan-002-test-feedback-loop.md`.
-
-**Known gap:** `task.attempts` is not incremented on test failures. `EscalationTriggered` is imported but unused. Test failures can loop indefinitely.
+Failure output is stored in `failure_log` and fed to the Code Agent as `<prior_failures>`. On success the pytest tail is stored in `task.test_output` for the Reviewer and the human gate.
 
 ### Escalation Path
-Not yet wired. Should: increment `task.attempts`, raise `EscalationTriggered` at `max_attempts`. Currently loops forever.
+At `max_attempts` test failures the task becomes `ESCALATED`, an `ESCALATION` audit event is written (`BaseAgent.escalate`) and the pipeline calls `human_gate.escalation_review()`.
 
 ---
 
@@ -119,9 +117,9 @@ Not yet wired. Should: increment `task.attempts`, raise `EscalationTriggered` at
 - `task.review_notes` — JSON with fields: `passed: bool`, `issues: list[str]`, `recommendations: list[str]`
 
 ### Retry Behavior
-Single-pass — no retry loop. Sets `task.status = REVIEW_PASSED` or `REVIEW_FAILED`.
+Sets `REVIEW_PASSED`, or counts a failed review in `review_attempts` and returns the task to `PENDING` (escalating at the budget).
 
-**Known gap:** `review_notes` is not validated against a Pydantic model before write.
+Reviewer output is validated against `schemas.outputs.ReviewerOutput` before it is written.
 
 ### Escalation Path
 `REVIEW_FAILED` → pipeline loops task back through CodeAgent. Does not count against `task.attempts`.
@@ -151,10 +149,10 @@ Single-pass — no retry loop. Sets `task.status = REVIEW_PASSED` or `REVIEW_FAI
 - **APPROVE** — marks `pr_approved=True`, pipeline continues
 - **REJECT** — task loops back to CodeAgent (attempts not reset)
 - **MODIFY** — human edits task description inline, then loops back
-- **STOP** — calls `session_manager.mark_stopped()`, saves state for `--resume`
+- **STOP** — `session_manager.mark_stopped()` (paused) at PR/milestone review, `mark_escalated()` at an escalation review; state is saved for `--resume`
 
 ### Known Gaps
 - Blocks on `input()` with no timeout — pipeline hangs in CI
 - No `HARNESS_AUTO_APPROVE=true` env flag for non-interactive runs
-- REJECT: human notes are not appended to CodeAgent's next prompt
-- STOP in `pr_review`: leaves task status as `PENDING` instead of `PAUSED`
+- (fixed) REJECT human notes are now appended to CodeAgent's next prompt as `<human_notes>`
+- STOP in `pr_review` keeps the task at review-passed, so `--resume` returns to the gate; STOP at an escalation review resets it to `PENDING`

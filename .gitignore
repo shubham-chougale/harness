@@ -39,11 +39,15 @@ state/session.*.json
 poc/project/
 poc/*/
 
-# Claude Code local settings and worktrees
-.claude/
+# Claude Code: shared config (.claude/settings.json, rules, hooks, skills) is committed;
+# only local settings and worktrees are ignored
+.claude/settings.local.json
+.claude/worktrees/
 
 # Audit log (immutable — keep out of version control)
 state/audit_log.json
+state/audit_log.json.head
+state/*.lock
 
 # Testing
 .pytest_cache/

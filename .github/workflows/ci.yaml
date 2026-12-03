@@ -31,8 +31,49 @@ jobs:
       - name: Type check — mypy
         run: uv run mypy .
 
-      - name: Test — pytest
-        run: uv run pytest tests/ -v --tb=short
+      - name: Test — pytest with coverage floor
+        run: >-
+          uv run --with pytest-cov pytest tests/ -v --tb=short
+          --cov=agents --cov=orchestrator --cov=governance --cov=guardrails
+          --cov=tools --cov=context --cov=schemas
+          --cov-report=term-missing --cov-fail-under=60
         env:
           # Tests must not make real API calls; mock anthropic_client in conftest.py
           ANTHROPIC_API_KEY: "test-key-not-used"
+
+      - name: Test — PreToolUse hook
+        run: uv run pytest .github/scripts/test_pre_tool_use.py -v --tb=short
+
+  secret-scan:
+    name: Secret scan
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  dependency-audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install uv
+        run: pip install uv
+
+      - name: pip-audit
+        run: |
+          uv export --no-hashes --no-dev --no-emit-project -o requirements-audit.txt
+          uvx pip-audit -r requirements-audit.txt --disable-pip
