@@ -16,14 +16,15 @@ def validate_action(
     resource: str,
     *,
     task_id: str | None = None,
+    target: str | None = None,
 ) -> None:
     """
     Validates that an agent is permitted to perform an action before execution.
-    Logs the denial to audit log on failure.
+    Logs the denial to audit log on failure (exactly one RBAC_DENIED event).
     Raises ValidationError wrapping the RBACViolation on denial.
     """
     try:
-        check_permission(agent_id, action)
+        check_permission(agent_id, action, target, audit=False)
     except RBACViolation as exc:
         log_event(
             session_id=session_id,

@@ -123,3 +123,97 @@ class TestFailureTracker:
         manager = self._make_manager(tmp_path)
         with pytest.raises(ValueError, match="Task not found"):
             record_failure("task_999", "error", manager)
+
+
+@pytest.fixture(autouse=True)
+def _isolated_audit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    log_path = tmp_path / "isolated_audit.json"
+    monkeypatch.setenv("HARNESS_AUDIT_LOG", str(log_path))
+    return log_path
+
+
+class TestScopeHardening:
+    def test_sibling_prefix_dir_rejected(self) -> None:
+        with pytest.raises(ScopeViolation):
+            enforce_write_scope("a", "poc/project2/x.py", "poc/project")
+
+    def test_sibling_prefix_read_rejected(self) -> None:
+        with pytest.raises(ScopeViolation):
+            enforce_read_scope("a", "poc/project2/x.py", ["poc/project"])
+
+    def test_dotdot_rejected_even_if_inside(self) -> None:
+        with pytest.raises(ScopeViolation):
+            enforce_write_scope("a", "poc/project/src/../x.py", "poc/project")
+
+    def test_symlink_escape_rejected(self, tmp_path: Path) -> None:
+        from guardrails import scope_enforcer
+
+        root = tmp_path / "root"
+        (root / "inside").mkdir(parents=True)
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        link = root / "inside" / "link"
+        try:
+            link.symlink_to(outside, target_is_directory=True)
+        except OSError:
+            pytest.skip("symlinks not permitted on this platform")
+        with patch.object(scope_enforcer, "_PROJECT_ROOT", root):
+            with pytest.raises(ScopeViolation):
+                enforce_write_scope("a", "inside/link/evil.py", "inside")
+
+
+class TestDeleteGuard:
+    def test_delete_actions_and_commands(self) -> None:
+        from guardrails.delete_guard import (
+            DeleteForbidden,
+            assert_not_delete_action,
+            is_delete_command,
+        )
+
+        with pytest.raises(DeleteForbidden):
+            assert_not_delete_action("FILE_DELETE")
+        assert is_delete_command(["rm", "-rf", "x"])
+        assert is_delete_command(["git", "clean", "-fd"])
+        assert not is_delete_command(["ruff", "check", "."])
+
+    def test_file_writer_rejects_delete_spec(self, tmp_path: Path) -> None:
+        from guardrails.delete_guard import DeleteForbidden
+        from tools.file_writer import write_files_with_scope
+
+        spec = [{"path": "src/a.py", "content": "x", "action": "delete"}]
+        with pytest.raises(DeleteForbidden):
+            write_files_with_scope(
+                "code-agent-v1", spec, "t", "poc/project", tmp_path, lambda *a, **k: None
+            )
+        assert not (tmp_path / "src" / "a.py").exists()
+
+    def test_file_writer_rbac_denial_audited(self, tmp_path: Path, _isolated_audit: Path) -> None:
+        from tools.file_writer import write_files_with_scope
+
+        spec = [{"path": "tests/t.py", "content": "x"}]
+        with pytest.raises(ValidationError):
+            write_files_with_scope(
+                "code-agent-v1", spec, "t", "poc/project", tmp_path,
+                lambda *a, **k: None, rbac_action="FILE_WRITE_TESTS", session_id="s",
+            )
+        assert "RBAC_DENIED" in _isolated_audit.read_text()
+        assert not (tmp_path / "tests" / "t.py").exists()
+
+
+class TestReportTaskFailure:
+    def test_escalation_is_audited(self, tmp_path: Path, _isolated_audit: Path) -> None:
+        from guardrails.failure_tracker import report_task_failure
+
+        manager = TestFailureTracker()._make_manager(tmp_path, attempts=2)
+        with pytest.raises(EscalationTriggered):
+            report_task_failure(
+                "task_001", "boom", manager, agent_id="orchestrator", session_id="s"
+            )
+        assert "ESCALATION" in _isolated_audit.read_text()
+
+    def test_non_final_failure_not_escalated(self, tmp_path: Path, _isolated_audit: Path) -> None:
+        from guardrails.failure_tracker import report_task_failure
+
+        manager = TestFailureTracker()._make_manager(tmp_path)
+        report_task_failure("task_001", "x", manager, agent_id="o", session_id="s")
+        assert not _isolated_audit.exists()

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import StrEnum
 
 from pydantic import BaseModel, Field
@@ -16,6 +16,7 @@ class ActionType(StrEnum):
     PIPELINE_START = "PIPELINE_START"
     PIPELINE_RESUME = "PIPELINE_RESUME"
     MILESTONE_COMPLETE = "MILESTONE_COMPLETE"
+    LLM_CALL = "LLM_CALL"
 
 
 class Outcome(StrEnum):
@@ -27,7 +28,7 @@ class Outcome(StrEnum):
 
 class AuditEvent(BaseModel):
     event_id: str
-    timestamp: datetime = Field(default_factory=datetime.utcnow)
+    timestamp: datetime = Field(default_factory=lambda: datetime.now(UTC))
     session_id: str
     agent_id: str
     action_type: ActionType
@@ -37,6 +38,15 @@ class AuditEvent(BaseModel):
     outcome: Outcome
     detail: str = ""
     triggered_by: str = ""
+    # Optional LLM telemetry
+    model: str | None = None
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    prompt_sha256: str | None = None
+    response_sha256: str | None = None
+    # Tamper-evidence hash chain (None only for legacy events written before chaining)
+    prev_hash: str | None = None
+    hash: str | None = None
 
 
 class AuditLog(BaseModel):
