@@ -49,7 +49,7 @@ python .github/scripts/validate_rbac.py
 
 | # | Component | Status | Notes |
 |---|-----------|--------|-------|
-| 1 | RBAC | ✅ | `rbac_config.json` + `governance/rbac.py` |
+| 1 | RBAC | ✅ | `governance/rbac_config.json` + `governance/rbac.py` |
 | 2 | Audit Log | ⚠️ | Logs correctly; not yet immutable (no hash-chain) |
 | 3 | Scope Enforcer | ⚠️ | Implemented but not wired into CodeAgent writes |
 | 4 | Failure Tracker | ✅ | Escalates at 3 attempts |
@@ -61,7 +61,7 @@ python .github/scripts/validate_rbac.py
 
 ## How RBAC Is Configured
 
-`rbac_config.json` at the repo root. One entry per agent:
+`governance/rbac_config.json`. One entry per agent:
 
 ```json
 "code-agent-v1": {
@@ -81,7 +81,7 @@ To add a permission: add the action name to `permitted_actions`, add it to all o
 
 1. Read `.ai/prompts/agent-design.md` — fill in the questionnaire and checklist
 2. Create `agents/<name>_agent.py` extending `BaseAgent`
-3. Add an entry to `rbac_config.json`
+3. Add an entry to `governance/rbac_config.json`
 4. Run `python .github/scripts/validate_rbac.py` — must pass
 5. Wire the agent into `orchestrator/pipeline.py` at the correct sequence point
 6. Add tests in `tests/test_<name>_agent.py`
@@ -113,7 +113,7 @@ Every agent must:
 | File | Purpose |
 |------|---------|
 | `poc/spec.md` | The project being built |
-| `rbac_config.json` | Agent permission declarations |
+| `governance/rbac_config.json` | Agent permission declarations |
 | `AGENTS.md` | Context file injected into every agent session |
 | `state/session.json` | Runtime session state (created on first run) |
 | `state/task_queue.json` | All tasks and their states |

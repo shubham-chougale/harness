@@ -30,7 +30,7 @@ All agents extend `agents/base_agent.py`, which provides `check_permission()`, `
 
 | # | Component | Status | Files |
 |---|-----------|--------|-------|
-| 1 | Scoped Agent Identities / RBAC | ✅ Complete | `governance/rbac.py`, `rbac_config.json` |
+| 1 | Scoped Agent Identities / RBAC | ✅ Complete | `governance/rbac.py`, `governance/rbac_config.json` |
 | 2 | Immutable Audit Log | ⚠️ Partial | `governance/audit.py` — not hash-chained |
 | 3 | Scope Enforcer | ⚠️ Partial | `guardrails/scope_enforcer.py` — not wired into CodeAgent |
 | 4 | Failure Tracker | ✅ Complete | `guardrails/failure_tracker.py` |
@@ -89,7 +89,6 @@ harness/
 ├── tests/              ← mirrors source structure
 ├── tools/              ← filesystem, shell, anthropic_client
 ├── AGENTS.md           ← injected into every agent session
-├── rbac_config.json    ← RBAC permissions per agent
 └── pyproject.toml
 ```
 

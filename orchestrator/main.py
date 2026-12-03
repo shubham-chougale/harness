@@ -5,11 +5,20 @@ import sys
 
 import structlog
 
+from governance.identity import validate_rbac_config
 from orchestrator.pipeline import Pipeline
 from orchestrator.session_manager import SessionManager
 from orchestrator.task_queue import TaskQueueManager
 
 log = structlog.get_logger()
+
+REQUIRED_AGENTS = {
+    "planner-agent-v1",
+    "code-agent-v1",
+    "test-agent-v1",
+    "reviewer-agent-v1",
+    "human-gate",
+}
 
 
 def main() -> None:
@@ -20,6 +29,11 @@ def main() -> None:
         help="Resume from the last saved session state",
     )
     args = parser.parse_args()
+
+    rbac_errors = validate_rbac_config(REQUIRED_AGENTS)
+    if rbac_errors:
+        log.error("rbac.invalid", errors=rbac_errors)
+        sys.exit(1)
 
     session_manager = SessionManager()
     queue_manager = TaskQueueManager()

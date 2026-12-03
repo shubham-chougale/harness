@@ -12,7 +12,7 @@ This spec defines the full intended behavior of the governance layer: RBAC, audi
 
 ### 1.1 Config Schema
 
-`rbac_config.json` at the repository root. Top-level keys are `agent_id` strings. Values are objects:
+`governance/rbac_config.json`. Top-level keys are `agent_id` strings. Values are objects:
 
 ```json
 {
@@ -55,7 +55,7 @@ Do not use vague nouns like `FILE_READ_DATA`. Be specific about what is being re
 
 ### 1.5 Known Gap
 
-No startup validation of `rbac_config.json`. A typo in the config is silent until the agent first acts. **Fix:** Call `validate_rbac.py` logic at `orchestrator/main.py` startup, before any agents are constructed.
+Startup validation: `orchestrator/main.py` calls `validate_rbac_config()` (in `governance/identity.py`) before any agents are constructed and exits on a bad config. CI also runs `.github/scripts/validate_rbac.py`.
 
 ---
 

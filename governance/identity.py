@@ -22,3 +22,18 @@ def get_agent_identity(agent_id: str) -> AgentIdentity:
     if agent_id not in config.agents:
         raise ValueError(f"Unknown agent_id: {agent_id}")
     return config.agents[agent_id]
+
+
+def validate_rbac_config(required_agents: set[str]) -> list[str]:
+    """Return a list of problems with the RBAC config; empty means valid."""
+    errors: list[str] = []
+    config = load_rbac_config()
+    for agent_id in sorted(required_agents - set(config.agents)):
+        errors.append(f"missing agent entry: {agent_id}")
+    for agent_id, identity in config.agents.items():
+        if not identity.permitted_actions:
+            errors.append(f"{agent_id}: permitted_actions is empty")
+        overlap = set(identity.permitted_actions) & set(identity.forbidden_actions)
+        if overlap:
+            errors.append(f"{agent_id}: both permitted and forbidden: {sorted(overlap)}")
+    return errors

@@ -1,6 +1,11 @@
 name: RBAC Config Validation
 
 on:
+  push:
+    branches: [main, master]
+    paths:
+      - "governance/rbac_config.json"
+      - ".github/scripts/validate_rbac.py"
   pull_request:
     paths:
       - "governance/rbac_config.json"

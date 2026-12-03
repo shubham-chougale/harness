@@ -127,3 +127,10 @@ class TestAuditLogger:
 
         assert event.event_id.startswith("evt_")
         assert event.agent_id == "reviewer-agent-v1"
+
+
+def test_validate_rbac_config_reports_missing_agent() -> None:
+    from governance.identity import validate_rbac_config
+
+    assert validate_rbac_config({"code-agent-v1"}) == []
+    assert validate_rbac_config({"ghost-agent"}) == ["missing agent entry: ghost-agent"]
